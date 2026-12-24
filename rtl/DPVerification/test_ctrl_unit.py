@@ -1,5 +1,5 @@
 import cocotb
-from cocotb.clock import Clock
+from cocotb.clock import Clock,Timer
 from cocotb.triggers import RisingEdge
 from cocotb.types import LogicArray, Range
 # 000: load
