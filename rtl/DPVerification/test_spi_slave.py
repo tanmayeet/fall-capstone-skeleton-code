@@ -25,7 +25,6 @@ async def wait_clk_cycles(dut, n):
 
 
 async def capture_rx_bytes(dut, out_list, stop_flag):
-    """Watch system clk for rx_valid rising edges and record rx_byte."""
     prev_valid = 0
     while not stop_flag["done"]:
         await RisingEdge(dut.clk)
@@ -37,29 +36,26 @@ async def capture_rx_bytes(dut, out_list, stop_flag):
 
 
 async def spi_transfer_byte(dut, mosi_byte, sclk_half_ns=50, keep_cs_low=False):
-    """Mode 0 (CPOL=0, CPHA=0), MSB-first full-duplex transfer."""
     dut.sclk.value = 0
     dut.cs_n.value = 0
-    # Give spi_synchronizer time to detect cs_n falling and assert miso_enable
+    # wait 4 spi_synchronizer time to detect cs_n falling 
     await Timer(sclk_half_ns, units="ns")
 
     miso_byte = 0
     for bit_idx in range(7, -1, -1):
-        # Master sets MOSI before rising edge
         dut.mosi.value = (mosi_byte >> bit_idx) & 1
         await Timer(sclk_half_ns, units="ns")
 
-        # Rising edge: sample MISO (slave samples MOSI on synchronized rise)
+        # Rising edge: MISO 
         dut.sclk.value = 1
         await Timer(1, units="ns")
         miso_bit = int(dut.miso.value)
         miso_byte = (miso_byte << 1) | miso_bit
 
         await Timer(sclk_half_ns - 1, units="ns")
-        # Falling edge: slave shifts next MISO bit out
         dut.sclk.value = 0
 
-    # Hold time so synchronizer finishes catching the 8th sclk edge
+    # wait so sync finishes catching the 8th sclk edge
     await Timer(sclk_half_ns, units="ns")
 
     if not keep_cs_low:
@@ -79,11 +75,11 @@ async def test_spi_reset_and_miso_enable(dut):
 
     dut.cs_n.value = 0
     await wait_clk_cycles(dut, 5)
-    assert dut.miso_enable.value == 1, "miso_enable should go high after cs_n falls"
+    assert dut.miso_enable.value == 1, "miso_enable should be 1 after cs_n falls"
 
     dut.cs_n.value = 1
     await wait_clk_cycles(dut, 5)
-    assert dut.miso_enable.value == 0, "miso_enable should go low after cs_n rises"
+    assert dut.miso_enable.value == 0, "miso_enable should be 0 after cs_n rises"
 
 
 @cocotb.test()
@@ -95,7 +91,7 @@ async def test_spi_full_duplex_and_unaligned_clk(dut):
     stop = {"done": False}
     cocotb.start_soon(capture_rx_bytes(dut, captured, stop))
 
-    # Asymmetric patterns + edge cases (MSB/LSB, all 0s, all 1s)
+    # asymmetry + edge cases (MSB/LSB, all 0s, all 1s)
     pairs = [
         (0xA5, 0x3C),
         (0x81, 0x42),
@@ -104,7 +100,7 @@ async def test_spi_full_duplex_and_unaligned_clk(dut):
         (0x80, 0x01),
     ]
 
-    # 53 ns half-period (106 ns sclk) is unaligned with 10 ns clk to stress synchronizer
+    # 53 ns half-period unaligned w 10 ns
     for mosi_val, tx_val in pairs:
         dut.tx_byte.value = tx_val
         miso_got = await spi_transfer_byte(dut, mosi_val, sclk_half_ns=53)
@@ -132,7 +128,7 @@ async def test_spi_deselected_ignored(dut):
     stop = {"done": False}
     cocotb.start_soon(capture_rx_bytes(dut, captured, stop))
 
-    # Toggle sclk and mosi with cs_n held high
+    # toggle sclk and mosi with cs_n held high
     dut.cs_n.value = 1
     dut.mosi.value = 1
     for _ in range(10):
@@ -157,7 +153,7 @@ async def test_spi_aborted_transfer_resyncs(dut):
     stop = {"done": False}
     cocotb.start_soon(capture_rx_bytes(dut, captured, stop))
 
-    # Send only 4 clock pulses, then abort by raising cs_n
+    #send only 4 clock pulses, then abort by raising cs_n
     dut.cs_n.value = 0
     await Timer(50, units="ns")
     for _ in range(4):
@@ -172,11 +168,11 @@ async def test_spi_aborted_transfer_resyncs(dut):
 
     assert captured == [], f"Partial 4-bit transfer triggered rx_valid: {captured}"
 
-    # Next full 8-bit transfer must still align cleanly
+    #full 8-bit transfer should align cleanly
     dut.tx_byte.value = 0x5A
     miso_got = await spi_transfer_byte(dut, 0xC3, sclk_half_ns=50)
     await wait_clk_cycles(dut, 6)
     stop["done"] = True
 
     assert miso_got == 0x5A, f"Post-abort MISO mismatch: expected 0x5a, got {miso_got:#04x}"
-    assert captured == [0xC3], f"Post-abort RX mismatch: expected ['0xc3'], got {[hex(x) for x in captured]}"
+    assert captured == [0xC3], f"Post-abort RX mismatch: expected 0xc3, got {[hex(x) for x in captured]}"
